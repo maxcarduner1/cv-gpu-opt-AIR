@@ -1,0 +1,62 @@
+# Declarative Automation Bundle: GPU optimization accelerator for PyTorch/CV on serverless GPU (AI Runtime).
+# The workspace comes from your CLI profile (--profile <your-profile>) or DATABRICKS_HOST; no host is committed here.
+#   databricks bundle validate -t dev --profile <your-profile> --var catalog=<catalog> --var schema=<schema>
+#   databricks bundle deploy   -t dev --profile <your-profile> --var catalog=<catalog> --var schema=<schema>
+#   databricks bundle run gpu_opt_pipeline -t dev --profile <your-profile>
+#   # same pipeline on an H100 for the A10-vs-H100 comparison (deploy with the var first):
+#   databricks bundle deploy -t dev --profile <your-profile> --var accelerator=GPU_1xH100 && \
+#     databricks bundle run gpu_opt_pipeline -t dev --profile <your-profile>
+bundle:
+  name: cv_gpu_opt
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for result tables and the artifacts volume.
+    default: main
+  schema:
+    description: >-
+      Existing schema (in catalog) for the gpu_capability_probe / gpu_utilization_summary / data_loading_benchmark
+      tables and the artifacts volume. Create it first; the bundle never creates or drops it.
+    default: cv_gpu_opt
+  volume:
+    description: Managed UC volume (in catalog.schema) for torch.profiler traces and artifacts.
+    default: gpu_opt_artifacts
+  accelerator:
+    description: Serverless GPU accelerator for GPU tasks (GPU_1xA10 | GPU_1xH100 | GPU_8xH100 | GPU_8xB300).
+    default: GPU_1xA10
+  environment_version:
+    description: AI Runtime Standard environment version (6 = Python 3.12, CUDA 13; torch installed from requirements).
+    default: "6"
+  a10_usd_per_hour:
+    description: >-
+      Fallback A10 $/GPU-hour for 04's cost table when no measured price is in system.billing. Default = public on-demand
+      AI Runtime list price on AWS (https://www.databricks.com/product/pricing/ai-runtime, checked 2026-12-14).
+    default: "2.50"
+  h100_usd_per_hour:
+    description: >-
+      H100 $/GPU-hour for 04's cost table (unless a measured H100 run exists). Default = public on-demand AI Runtime
+      list price on AWS (https://www.databricks.com/product/pricing/ai-runtime, checked 2026-12-14).
+    default: "7.00"
+  manifest_table:
+    description: >-
+      UC table with one row per real image (image_path, split, n_ball, n_bat, n_glove, license, attribution_url) for
+      notebook 06 (catalog.schema.table). Empty (the default) skips the optional real-data task dataload_06.
+    default: ""
+  image_root:
+    description: Volume directory holding the YOLO-format images (<image_root>/<split>/{images,labels}) for notebook 06.
+    default: /Volumes/${var.catalog}/${var.schema}/raw_images/yolo
+  dataset_tar:
+    description: Single-file tar of the same image set (one top-level yolo/ dir), used by 06's C1 variant.
+    default: /Volumes/${var.catalog}/${var.schema}/raw_images/yolo_dataset.tar
+  experiment_name:
+    description: Name of the MLflow experiment (created under the deploying user's workspace folder).
+    default: cv_gpu_opt_experiment
+
+targets:
+  dev:
+    mode: development
+    default: true
+    # No workspace.host on purpose: pass --profile <your-profile> or set DATABRICKS_HOST.

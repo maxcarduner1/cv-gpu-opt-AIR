@@ -1,0 +1,5 @@
+# MLflow experiment for all accelerator runs (01 baseline, 02 ladder parent + child rungs, 03 inference).
+resources:
+  experiments:
+    gpu_opt_experiment:
+      name: /Workspace/Users/${workspace.current_user.userName}/${var.experiment_name}

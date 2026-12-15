@@ -1,0 +1,9 @@
+# Pinned for Databricks AI Runtime (serverless GPU) Standard environment v6 (Python 3.12, CUDA 13).
+# Versions match the Databricks-tested AI environment v6 (torch 2.11.0 / torchvision 0.26.0).
+# See https://docs.databricks.com/aws/en/release-notes/serverless/environment-version/six-gpu
+torch==2.11.0
+torchvision==0.26.0
+nvidia-ml-py>=13.0
+psutil>=5.9
+matplotlib>=3.8
+pandas>=2.0
