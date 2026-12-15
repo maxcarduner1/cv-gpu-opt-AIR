@@ -106,9 +106,14 @@ def layout_problems(fig) -> list[str]:
         for kind, artist in (("xlabel", ax.xaxis.label), ("ylabel", ax.yaxis.label), ("title", ax.title)):
             if artist.get_text():
                 texts.append((f"axes[{i}] {kind} {artist.get_text()!r}", artist.get_window_extent(renderer)))
-        for t in ax.get_xticklabels() + ax.get_yticklabels():
-            if t.get_text() and t.get_visible():
-                texts.append((f"axes[{i}] tick {t.get_text()!r}", t.get_window_extent(renderer)))
+        for axis_i, ticks in ((0, ax.get_xticklabels()), (1, ax.get_yticklabels())):
+            lo, hi = sorted(ax.get_xlim() if axis_i == 0 else ax.get_ylim())
+            for t in ticks:
+                pos = t.get_position()[axis_i]
+                # tick locators (e.g. log scales) return labels outside the view limits that are never drawn
+                in_view = lo - 1e-9 * max(abs(lo), abs(hi), 1.0) <= pos <= hi + 1e-9 * max(abs(lo), abs(hi), 1.0)
+                if t.get_text() and t.get_visible() and in_view:
+                    texts.append((f"axes[{i}] tick {t.get_text()!r}", t.get_window_extent(renderer)))
     problems = []
     for li, leg in enumerate(legends):
         lb = leg.get_window_extent(renderer)
@@ -159,4 +164,67 @@ def data_loading_figure(names: Sequence[str], staging_s: Sequence[float], cold_i
         handles += h
         labels += lab
     fig.legend(handles, labels, loc="outside right upper", frameon=False, fontsize=9)
+    return fig
+
+
+LITDATA_COLORS = {"C2_local_copy": "#1b3139", "B_ucvolumedataset": "#9fb3bb", "L1_litdata_volume": "#ff3621",
+                  "L2_litdata_local": "#00a972", "L3_litdata_cache": "#ffab00"}
+
+
+def litdata_figure(io_cold_img_s: Mapping[str, Mapping[float, float]], prep_s: Mapping[str, Mapping[float, float]],
+                   train_names: Sequence[str], train_steady_img_s: Sequence[float], train_gpu_util: Sequence[float],
+                   labels: Mapping[str, str] | None = None, gpu_img_s: float | None = None):
+    """Notebook 07: (1) cold read throughput vs dataset size per input path (bytes only, log-log), (2) seconds before
+    the first epoch can start (staging / optimize+upload) vs size, (3) ResNet-50 steady img/s and GPU util per path.
+    ``io_cold_img_s`` / ``prep_s`` map variant -> {n_images: value}."""
+    import math
+
+    plt = _plt()
+    labels = dict(labels or {})
+    fig, axes = plt.subplots(1, 3, figsize=(17, 5.2), layout="constrained")
+
+    def lines(ax, series, ylabel, title):
+        for v, pts in series.items():
+            xs = sorted(x for x in pts if pts[x] > 0)
+            if xs:
+                ax.plot(xs, [pts[x] for x in xs], marker="o", color=LITDATA_COLORS.get(v), label=labels.get(v, v))
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlabel("images per pass (log)")
+        ax.set_ylabel(ylabel)
+        ax.set_title(title)
+        ax.grid(True, which="major", alpha=0.3)
+
+    lines(axes[0], io_cold_img_s, "img/s (log)", "Cold read throughput, bytes only")
+    if gpu_img_s and math.isfinite(gpu_img_s):
+        axes[0].axhline(gpu_img_s, color="#555555", ls="--", lw=1, label=f"ResNet-50 training rate ({gpu_img_s:,.0f} img/s)")
+    lines(axes[1], {v: p for v, p in prep_s.items() if any(x > 0 for x in p.values())}, "seconds (log)",
+          "Work before epoch 1 (stage / optimize+upload)")
+    ax = axes[2]
+    x = list(range(len(train_names)))
+    w = 0.38
+
+    def z(vals):
+        return [0.0 if v is None or (isinstance(v, float) and math.isnan(v)) else float(v) for v in vals]
+
+    ax.bar([i - w / 2 for i in x], z(train_steady_img_s), w, color="#1b3139", label="steady img/s (epochs 2..N)")
+    ax2 = ax.twinx()
+    ax2.bar([i + w / 2 for i in x], z(train_gpu_util), w, color="#00a972", label="steady GPU util (%)")
+    ax2.set_ylim(0, 105)
+    ax2.set_ylabel("GPU util (%)")
+    ax.set_ylabel("img/s")
+    ax.set_title("ResNet-50 training per input path")
+    ax.set_xticks(x, list(train_names))
+    ax.tick_params(axis="x", rotation=35)
+    for lbl in ax.get_xticklabels():
+        lbl.set_horizontalalignment("right")
+        lbl.set_rotation_mode("anchor")
+    handles, names = [], []
+    for a in (axes[0], axes[1], ax, ax2):
+        h, lab = a.get_legend_handles_labels()
+        for hh, ll in zip(h, lab, strict=False):
+            if ll not in names:
+                handles.append(hh)
+                names.append(ll)
+    fig.legend(handles, names, loc="outside lower center", ncol=4, frameon=False, fontsize=9)
     return fig

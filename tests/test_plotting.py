@@ -89,3 +89,35 @@ def test_data_loading_figure_no_overlap_with_skipped_variant():
                                        [35, 88, nan, 99, 99], [0.6, 0.1, nan, 0.01, 0.01])
     assert plotting.layout_problems(fig) == []
     assert len(fig.legends) == 1 and len(fig.legends[0].get_texts()) == 5
+
+
+def test_litdata_figure_no_overlap_with_skipped_and_missing():
+    from gpu_opt import streaming as st
+
+    io = {"C2_local_copy": {1800: 4000, 18000: 3800, 90000: 3500}, "B_ucvolumedataset": {1800: 2500, 18000: 9000},
+          "L1_litdata_volume": {1800: 9000, 18000: 15000, 90000: 16000}, "L2_litdata_local": {1800: 20000},
+          "L3_litdata_cache": {1800: 12000, 18000: 14000, 90000: 15000}}
+    prep = {"C2_local_copy": {1800: 1.8, 18000: 18, 90000: 90}, "B_ucvolumedataset": {1800: 0.05, 18000: 0.05},
+            "L1_litdata_volume": {1800: 6, 18000: 40, 90000: 190}}
+    names = [st.VARIANT_LABELS[v] for v in st.VARIANTS]
+    names[2] += " (skipped)"
+    nan = float("nan")
+    fig = plotting.litdata_figure(io, prep, names, [610, 590, nan, 605, 600], [88, 80, nan, 87, 86],
+                                  labels=st.VARIANT_LABELS, gpu_img_s=610)
+    assert plotting.layout_problems(fig) == []
+    assert len(fig.legends) == 1
+    texts = [t.get_text() for t in fig.legends[0].get_texts()]
+    assert len(texts) == len(set(texts)) == 5 + 1 + 2  # variants + GPU line + two bar series
+
+
+def test_layout_check_ignores_tick_labels_outside_view():
+    fig, ax = plt.subplots(figsize=(4, 3), layout="constrained")
+    ax.plot([1, 10], [0.8, 30])
+    ax.set_yscale("log")
+    ax.set_ylim(0.5, 40)
+    fig.legend(["series"], loc="outside lower center")
+    fig.canvas.draw()
+    lo, hi = ax.get_ylim()
+    off = [t.get_text() for t in ax.get_yticklabels() if not lo <= t.get_position()[1] <= hi]
+    assert off, "expected the log locator to return off-range tick labels"
+    assert plotting.layout_problems(fig) == []

@@ -1,0 +1,5 @@
+# Notebook 07 (LitData shard streaming): notebook 06's deps plus LitData, pinned.
+# litdata is Apache-2.0 (https://github.com/Lightning-AI/litdata). It requires torch>=2.4 and does not pin its own
+# torch, so the gpu_env pin (torch==2.11.0) wins. It also pulls boto3, obstore, tifffile, lightning-utilities.
+-r requirements-dataload.txt
+litdata==0.2.78

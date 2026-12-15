@@ -737,16 +737,20 @@ def table_rows(results: Sequence[Mapping[str, Any]], meta: Mapping[str, Any]) ->
     return rows
 
 
-def write_benchmark_table(spark, rows: Sequence[Mapping[str, Any]], table_fqn: str, run_key: str) -> int:
-    """Idempotent write: delete this ``run_key``'s rows, then append. Re-running the cell never duplicates rows."""
+def write_benchmark_table(spark, rows: Sequence[Mapping[str, Any]], table_fqn: str, run_key: str,
+                          columns: Mapping[str, str] | None = None) -> int:
+    """Idempotent write: delete this ``run_key``'s rows, then append. Re-running the cell never duplicates rows.
+
+    ``columns`` (name -> ``string`` | ``double``) defaults to :data:`TABLE_COLUMNS` (notebook 06's table)."""
     from pyspark.sql import types as T
 
+    cols = dict(columns or TABLE_COLUMNS)
     tmap = {"string": T.StringType(), "double": T.DoubleType()}
-    schema = T.StructType([T.StructField(c, tmap[t], True) for c, t in TABLE_COLUMNS.items()])
-    cols_sql = ", ".join(f"`{c}` {t.upper()}" for c, t in TABLE_COLUMNS.items())
+    schema = T.StructType([T.StructField(c, tmap[t], True) for c, t in cols.items()])
+    cols_sql = ", ".join(f"`{c}` {t.upper()}" for c, t in cols.items())
     spark.sql(f"CREATE TABLE IF NOT EXISTS {table_fqn} ({cols_sql}) USING DELTA")
     spark.sql(f"DELETE FROM {table_fqn} WHERE run_key = '{run_key.replace(chr(39), '')}'")
-    df = spark.createDataFrame([tuple(r[c] for c in TABLE_COLUMNS) for r in rows], schema=schema)
+    df = spark.createDataFrame([tuple(r[c] for c in cols) for r in rows], schema=schema)
     df.write.format("delta").mode("append").option("mergeSchema", "true").saveAsTable(table_fqn)
     return len(rows)
 
