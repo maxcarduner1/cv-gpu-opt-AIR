@@ -43,10 +43,11 @@ variables:
   manifest_table:
     description: >-
       UC table with one row per real image (image_path, split, n_ball, n_bat, n_glove, license, attribution_url) for
-      notebook 06 (catalog.schema.table). Empty (the default) skips the optional real-data task dataload_06.
+      notebooks 06 and 07 (catalog.schema.table). Empty (the default) skips the optional real-data tasks dataload_06
+      and litdata_07.
     default: ""
   image_root:
-    description: Volume directory holding the YOLO-format images (<image_root>/<split>/{images,labels}) for notebook 06.
+    description: Volume directory holding the YOLO-format images (<image_root>/<split>/{images,labels}) for notebooks 06 and 07.
     default: /Volumes/${var.catalog}/${var.schema}/raw_images/yolo
   dataset_tar:
     description: Single-file tar of the same image set (one top-level yolo/ dir), used by 06's C1 variant.

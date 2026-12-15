@@ -41,6 +41,22 @@ resources:
               - databricks-sdk-air[data]>=0.1.3
               - pillow>=10
 
+        # Notebook 07 (LitData shard streaming): air_data_env plus a pinned litdata. litdata needs torch>=2.4 and does
+        # not pin torch, so torch stays at the gpu_env pin. Same list as src/requirements-litdata.txt.
+        - environment_key: litdata_env
+          spec:
+            environment_version: ${var.environment_version}
+            dependencies:
+              - torch==2.11.0
+              - torchvision==0.26.0
+              - nvidia-ml-py>=13.0
+              - psutil>=5.9
+              - matplotlib>=3.8
+              - pandas>=2.0
+              - databricks-sdk-air[data]>=0.1.3
+              - pillow>=10
+              - litdata==0.2.78
+
       tasks:
         - task_key: probe_00
           notebook_task:
@@ -155,6 +171,33 @@ resources:
               imgsz: "224"
               replicate_k: "1"
           environment_key: air_data_env
+          compute:
+            hardware_accelerator: ${var.accelerator}
+          timeout_seconds: 3600
+
+        # LitData shards vs UCVolumeDataset vs local copy (07): same gate as 06, own GPU, own environment.
+        - task_key: litdata_07
+          depends_on:
+            - task_key: has_manifest_table
+              outcome: "true"
+          notebook_task:
+            notebook_path: ../src/notebooks/07_litdata_streaming.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              volume: ${var.volume}
+              experiment_id: ${resources.experiments.gpu_opt_experiment.id}
+              pipeline_run_id: "{{job.run_id}}"
+              manifest_table: ${var.manifest_table}
+              image_root: ${var.image_root}
+              io_sweep_k: "1,10,50"
+              train_k: "1,10"
+              epochs: "3"
+              batch_size: "64"
+              imgsz: "224"
+              chunk_bytes: "64MB"
+              time_budget_s: "1500"
+          environment_key: litdata_env
           compute:
             hardware_accelerator: ${var.accelerator}
           timeout_seconds: 3600
