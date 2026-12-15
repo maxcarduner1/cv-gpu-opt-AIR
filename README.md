@@ -300,15 +300,34 @@ How to read it:
 **Use LitData when** the dataset is larger than local disk, the same shards serve ≥ 2 trainings or sweeps, the job
 is multi-GPU / multi-node (each rank streams only its chunks instead of every node copying everything; documented,
 not measured here on a single A10), or you need a reproducible shuffle and mid-epoch resume
-(`StreamingDataLoader.state_dict()`). **Otherwise**, copy to local disk with `parallel_copy_from_uc_volume` (or use
-`UCVolumeDataset`); it is the cheapest prep and reads fastest.
+(`StreamingDataLoader.state_dict()`). **Otherwise**, copy to local disk with `parallel_copy_from_uc_volume`; it is the
+cheapest prep and reads fastest.
+
+**Default: local copy, not `UCVolumeDataset`.** Both fix the small-file problem: `parallel_copy_from_uc_volume`
+copies the whole folder to local disk once, up front; `UCVolumeDataset` copies each file lazily on first read and
+splits files across ranks and workers automatically. On a single node, prefer the copy:
+
+* **Shuffle:** after a copy you use a normal map-style `Dataset`, so the `DataLoader` shuffles every epoch.
+  `UCVolumeDataset` is iterable, has no shuffle option and yielded files in storage order here (see above).
+* **Speed:** equal or slightly faster (622 vs 588 img/s at 1.8k images, 680 vs 675 at 18k).
+* **Cost:** the copy took ~2 % of a 10-epoch job; local disk holds ~470 GB.
+* **Simplicity:** plain PyTorch in the training loop, no Beta API.
+
+Use `UCVolumeDataset` when per-rank sharding matters (multi-node) or a full copy before the first step isn't
+acceptable. Use LitData once data outgrows local disk or is reused across runs.
+
+| Situation | Use |
+|---|---|
+| **Default:** fits on local disk, single node | `parallel_copy_from_uc_volume` + shuffled map-style `Dataset` |
+| Multi-node, or no time for an up-front copy | `UCVolumeDataset` (add your own shuffle) |
+| Larger than local disk, reused across runs, or multi-node with reproducible shuffle / resume | LitData shards read from `/Volumes` |
 
 **LitData and `UCVolumeDataset` are alternatives, not a stack.**
 
 | Stage | Together? | Why |
 |---|---|---|
 | Training-time reads | No, pick one | `UCVolumeDataset` streams and caches raw files; LitData streams its own shards with its own local cache. Pointing `UCVolumeDataset` at shards caches the same bytes twice (it duplicates L3), and copying shards locally first (L2) gained nothing because reading them from `/Volumes` (L1) already had ~3.4× headroom over the GPU. |
-| One-time shard build | Yes, optionally | `optimize()` must read every raw image once; `UCVolumeDataset` or `parallel_copy_from_uc_volume` can do that read quickly. Training then reads only the shards. |
+| One-time shard build | Yes, optionally | `optimize()` must read every raw image once; `parallel_copy_from_uc_volume` (or `UCVolumeDataset`) can do that read quickly. Training then reads only the shards. |
 | Labels / metadata | Alongside either | Keep labels in a UC table and join them to whichever image path you use; with LitData they can also be written into the shards at build time. |
 
 Notes: torch's fd-based tensor sharing failed (`OSError: bad message length`) after ~1,400 tiny-tensor batches per
@@ -461,7 +480,10 @@ Deploy and run the job once first so every notebook has results, then open them 
   steps. NVML sampling at 0.5 s is negligible.
 * **Should I convert my images to LitData shards?** Only if the data doesn't fit on local disk, the same shards are
   reused by ≥ 2 trainings, the job is multi-node, or you need reproducible shuffle / mid-epoch resume. Otherwise copy
-  to local disk with `parallel_copy_from_uc_volume` or use `UCVolumeDataset` (see [07](#litdata-shard-streaming-07)).
+  to local disk with `parallel_copy_from_uc_volume` and use a normal shuffled `Dataset` (see [07](#litdata-shard-streaming-07)).
+* **`parallel_copy_from_uc_volume` or `UCVolumeDataset`?** Default to the copy on a single node: real per-epoch shuffle,
+  equal or better speed, plain PyTorch. `UCVolumeDataset` has no shuffle option; use it for multi-node sharding or
+  when you can't wait for a copy.
 * **A10 vs A10G?** Serverless "A10" on AWS reports as an A10G (similar Ampere GA102, different clocks/power); 00 records the device name.
 
 ## Hardware reference (dense peaks)
