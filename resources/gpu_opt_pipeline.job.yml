@@ -1,0 +1,160 @@
+# The "pipeline accelerator": probe -> baseline profile -> optimization ladder -> inference sweep -> report.
+# GPU tasks run on serverless GPU (AI Runtime) selected via `compute.hardware_accelerator`.
+# Docs: https://docs.databricks.com/aws/en/machine-learning/ai-runtime/connecting/notebook-jobs
+resources:
+  jobs:
+    gpu_opt_pipeline:
+      name: gpu_opt_pipeline
+      description: >-
+        GPU optimization accelerator for PyTorch CV on serverless GPU. Probes profiling capabilities, profiles a naive
+        baseline, runs an optimization ladder, benchmarks inference, and writes an A10 saturation / H100 readiness report.
+      max_concurrent_runs: 1
+      tags:
+        project: cv_gpu_opt
+
+      environments:
+        - environment_key: gpu_env
+          spec:
+            environment_version: ${var.environment_version}
+            # Pinned deps (same pins as src/requirements-gpu.txt). The notebooks also `%pip install -r` that file,
+            # because AI Runtime scheduled jobs document in-notebook installs as the supported path.
+            dependencies:
+              - torch==2.11.0
+              - torchvision==0.26.0
+              - nvidia-ml-py>=13.0
+              - psutil>=5.9
+              - matplotlib>=3.8
+              - pandas>=2.0
+
+        # Notebook 06 (real-image data loading) also needs databricks.air.data (UCVolumeDataset, DataLoader,
+        # parallel_copy_from_uc_volume >= 0.1.3). Same list as src/requirements-dataload.txt; the notebook %pip-installs it.
+        - environment_key: air_data_env
+          spec:
+            environment_version: ${var.environment_version}
+            dependencies:
+              - torch==2.11.0
+              - torchvision==0.26.0
+              - nvidia-ml-py>=13.0
+              - psutil>=5.9
+              - matplotlib>=3.8
+              - pandas>=2.0
+              - databricks-sdk-air[data]>=0.1.3
+              - pillow>=10
+
+      tasks:
+        - task_key: probe_00
+          notebook_task:
+            notebook_path: ../src/notebooks/00_gpu_capability_probe.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              volume: ${var.volume}
+              experiment_id: ${resources.experiments.gpu_opt_experiment.id}
+              pipeline_run_id: "{{job.run_id}}"
+          environment_key: gpu_env
+          compute:
+            hardware_accelerator: ${var.accelerator}
+          timeout_seconds: 3600
+
+        - task_key: baseline_profile_01
+          depends_on:
+            - task_key: probe_00
+          notebook_task:
+            notebook_path: ../src/notebooks/01_baseline_profile.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              volume: ${var.volume}
+              experiment_id: ${resources.experiments.gpu_opt_experiment.id}
+              pipeline_run_id: "{{job.run_id}}"
+              model: resnet50
+              batch_size: "64"
+              steps: "60"
+          environment_key: gpu_env
+          compute:
+            hardware_accelerator: ${var.accelerator}
+          timeout_seconds: 3600
+
+        - task_key: optimization_ladder_02
+          depends_on:
+            - task_key: baseline_profile_01
+          notebook_task:
+            notebook_path: ../src/notebooks/02_optimization_ladder.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              volume: ${var.volume}
+              experiment_id: ${resources.experiments.gpu_opt_experiment.id}
+              pipeline_run_id: "{{job.run_id}}"
+              model: resnet50
+              steps: "60"
+              include_compile: "true"
+              include_cudagraphs: "true"
+          environment_key: gpu_env
+          compute:
+            hardware_accelerator: ${var.accelerator}
+          timeout_seconds: 7200
+
+        - task_key: inference_benchmark_03
+          depends_on:
+            - task_key: optimization_ladder_02
+          notebook_task:
+            notebook_path: ../src/notebooks/03_inference_benchmark.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              volume: ${var.volume}
+              experiment_id: ${resources.experiments.gpu_opt_experiment.id}
+              pipeline_run_id: "{{job.run_id}}"
+              enable_ultralytics: "false"
+          environment_key: gpu_env
+          compute:
+            hardware_accelerator: ${var.accelerator}
+          timeout_seconds: 3600
+
+        # Report reads MLflow + writes Delta only: runs on (cheaper) serverless CPU, no GPU requested.
+        - task_key: utilization_report_04
+          depends_on:
+            - task_key: inference_benchmark_03
+          notebook_task:
+            notebook_path: ../src/notebooks/04_utilization_report.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              experiment_id: ${resources.experiments.gpu_opt_experiment.id}
+              pipeline_run_id: "{{job.run_id}}"
+              a10_list_usd_per_hour: ${var.a10_usd_per_hour}
+              h100_list_usd_per_hour: ${var.h100_usd_per_hour}
+          timeout_seconds: 1800
+
+        # Real-image data loading (06) runs next to 01-04 on its own GPU, only when a manifest table is configured.
+        - task_key: has_manifest_table
+          depends_on:
+            - task_key: probe_00
+          condition_task:
+            op: NOT_EQUAL
+            left: "${var.manifest_table}"
+            right: ""
+
+        - task_key: dataload_06
+          depends_on:
+            - task_key: has_manifest_table
+              outcome: "true"
+          notebook_task:
+            notebook_path: ../src/notebooks/06_real_data_loading.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              experiment_id: ${resources.experiments.gpu_opt_experiment.id}
+              pipeline_run_id: "{{job.run_id}}"
+              manifest_table: ${var.manifest_table}
+              image_root: ${var.image_root}
+              dataset_tar: ${var.dataset_tar}
+              epochs: "10"
+              batch_size: "64"
+              imgsz: "224"
+              replicate_k: "1"
+          environment_key: air_data_env
+          compute:
+            hardware_accelerator: ${var.accelerator}
+          timeout_seconds: 3600

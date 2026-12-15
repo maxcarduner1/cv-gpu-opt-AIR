@@ -1,0 +1,22 @@
+# Nsight Systems timeline via the AI Runtime CLI (`databricks air run`). nsys itself is self-installed (Option A)
+# or baked into a custom image (Option B, see Dockerfile).
+#   databricks air run --file recipes/nsys_air_run/workload.yaml --watch --profile <your-profile>
+# Docs: https://docs.databricks.com/aws/en/machine-learning/ai-runtime/connecting/cli/yaml-config
+experiment_name: cv_gpu_opt_nsys
+compute:
+  accelerator_type: GPU_1xA10
+  num_accelerators: 1
+environment:
+  version: 6
+  dependencies:
+    - torch==2.11.0
+    - torchvision==0.26.0
+    - nvidia-ml-py>=13.0
+  # Option B: custom image with nsys preinstalled (remove version/dependencies above; they can't be combined):
+  # unity_catalog_image: <catalog>.<schema>.gpu_opt_nsys:v1
+code_source:
+  root_path: ../..
+  include_paths:
+    - src
+    - recipes
+command: bash $CODE_SOURCE_PATH/recipes/nsys_air_run/run_nsys.sh /Volumes/main/cv_gpu_opt/gpu_opt_artifacts/nsys

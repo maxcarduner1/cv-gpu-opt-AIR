@@ -1,0 +1,23 @@
+[project]
+name = "gpu-opt"
+version = "0.1.0"
+description = "GPU optimization accelerator helpers for PyTorch/CV on Databricks serverless GPU"
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+src = ["src"]
+extend-exclude = [".venv", ".databricks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008", "E402"]
+
+[tool.ruff.lint.per-file-ignores]
+# Databricks notebooks: injected globals (spark, dbutils, display) + MAGIC cells
+"src/notebooks/*.py" = ["F821", "I001", "B023", "E501"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
